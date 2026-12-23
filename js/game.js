@@ -15,6 +15,11 @@
   let raf = 0;
   let lastT = 0;
   let titleWalkerT = 0;
+  let titleWalk = null;
+  let titleTerrain = null;
+  let previewWalk = null;
+  let previewKey = "";
+  const VIEW_H = 540;
 
   function loadMeta() {
     try {
@@ -118,6 +123,39 @@
   function show(id) {
     screens.forEach((s) => $(s).classList.toggle("hidden", s !== id));
   }
+  function drawHangarPreview(dt) {
+    if (!run) return;
+    const st = computeStats(run.load, run.relics, run.legHp, run.hp);
+    const key = run.load.legs + ":" + run.load.chassis + ":" + st.legs.join(",");
+    if (!previewWalk || previewKey !== key) {
+      previewKey = key;
+      previewWalk = D.createWalker({
+        x: 70, n: st.lg.n, ride: 32 + st.size * 0.2, bodyW: 28 + st.size,
+        bodyH: 14 + st.size * 0.15, legHp: st.legs, stride: 24,
+      });
+      if (!titleTerrain) titleTerrain = D.makeTerrain(7, 800);
+      D.plantAll(previewWalk, titleTerrain);
+    }
+    previewWalk.legs.forEach((leg, i) => { leg.hp = st.legs[i]; });
+    D.stepWalker(previewWalk, titleTerrain, dt || 0.016, 38, null);
+    if (previewWalk.x > 190) {
+      previewWalk.x = 50;
+      D.plantAll(previewWalk, titleTerrain);
+    }
+    previewWalk.turret = -0.08;
+    previewWalk.subTurret = -0.04;
+    const pv = $("preview");
+    const ctx = pv.getContext("2d");
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, pv.width, pv.height);
+    ctx.save();
+    ctx.scale(pv.width / 240, pv.height / 180);
+    ctx.translate(0, -280);
+    D.drawTerrain(ctx, titleTerrain, 0, 240, 540, D.ACTS[0]);
+    D.drawWalker(ctx, previewWalk, run.load, "#7a9a52");
+    ctx.restore();
+  }
+
   function overlay(html) {
     $("dialog").innerHTML = html;
     $("overlay").classList.remove("hidden");
@@ -128,21 +166,30 @@
   }
 
   /* ---------- title ---------- */
-  function drawTitleArt(t) {
+  function drawTitleArt(dt) {
     const c = $("titleArt");
     const ctx = c.getContext("2d");
-    ctx.clearRect(0, 0, c.width, c.height);
-    ctx.fillStyle = "#141a16";
-    ctx.fillRect(0, 0, c.width, c.height);
-    ctx.strokeStyle = "#2a342c";
-    for (let x = 0; x < c.width; x += 20) {
-      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, c.height); ctx.stroke();
+    if (!titleTerrain) titleTerrain = D.makeTerrain(7, 800);
+    if (!titleWalk) {
+      titleWalk = D.createWalker({ x: 80, n: 6, ride: 34, bodyW: 40, bodyH: 16 });
+      D.plantAll(titleWalk, titleTerrain);
+      titleWalk.turret = 0;
     }
-    const fake = {
-      x: 210, y: 100, r: 18, angle: Math.sin(t * 0.4) * 0.3, turret: t * 0.7,
-      gait: t * 6, team: 0, legs: [20, 20, 20, 20, 20, 20],
-    };
-    drawWalker(ctx, fake, defaultLoadout(), "#7a9a52");
+    D.stepWalker(titleWalk, titleTerrain, dt, 46, null);
+    if (titleWalk.x > 340) {
+      titleWalk.x = 70;
+      D.plantAll(titleWalk, titleTerrain);
+    }
+    titleWalk.turret = Math.sin(titleWalkerT * 0.8) * 0.15;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, c.width, c.height);
+    ctx.save();
+    const sc = c.height / 220;
+    ctx.scale(sc, sc);
+    ctx.translate(-Math.max(0, titleWalk.x - 90), -250);
+    D.drawTerrain(ctx, titleTerrain, Math.max(0, titleWalk.x - 90), c.width / sc, 540, D.ACTS[0]);
+    D.drawWalker(ctx, titleWalk, defaultLoadout(), "#7a9a52");
+    ctx.restore();
   }
 
   /* ---------- hangar ---------- */
@@ -211,14 +258,7 @@
     }).join("") || "<span class='muted'>なし</span>";
     $("relicBox").innerHTML = run.relics.map((id) => `<span class="chip">${D.relicById(id).name}</span>`).join("") || "<span class='muted'>なし</span>";
 
-    const pv = $("preview");
-    const ctx = pv.getContext("2d");
-    ctx.fillStyle = "#101410";
-    ctx.fillRect(0, 0, pv.width, pv.height);
-    drawWalker(ctx, {
-      x: 120, y: 120, r: st.size, angle: -0.4, turret: -0.2, gait: titleWalkerT * 5,
-      team: 0, legs: st.legs,
-    }, run.load, "#7a9a52");
+    drawHangarPreview(0.016);
 
     $("btnDeploy").textContent = run.map ? "マップへ" : "作戦開始";
   }
@@ -510,29 +550,16 @@
     if (run.hp == null) run.hp = st.maxHp;
     if (hasRelic("panic") && run.hp < st.maxHp * 0.4) run.hp = Math.min(st.maxHp, run.hp + st.maxHp * 0.3);
 
-    const cv = $("battle");
     resizeBattle();
+    const len = 2200 + run.act * 400 + (kind === "elite" ? 400 : 0) + (kind === "boss" ? 600 : 0);
+    const terrain = D.makeTerrain(run.seed + run.floor * 19 + run.act * 41, len);
     battle = {
-      kind,
-      st,
-      t: 0,
-      speed: 1,
-      paused: false,
-      shake: 0,
-      wave: 0,
-      waves: kind === "boss" ? 1 : kind === "elite" ? 3 : 2,
-      units: [],
-      shots: [],
-      props: [],
-      mines: [],
-      fx: [],
-      scrapGain: 0,
-      focus: null,
-      over: 0,
-      overCd: 0,
-      mineCd: 0,
-      ended: false,
-      silent: st.en.silent ? 1.4 : 0,
+      kind, st, terrain, len,
+      t: 0, speed: 1, paused: false, shake: 0,
+      wave: 0, waves: kind === "boss" ? 1 : kind === "elite" ? 3 : 2,
+      units: [], shots: [], props: [], mines: [], fx: [], dust: [],
+      scrapGain: 0, focus: null, over: 0, overCd: 0, mineCd: 0,
+      ended: false, silent: st.en.silent ? 1.2 : 0, camX: 0,
     };
     spawnPlayer();
     spawnProps();
@@ -540,7 +567,7 @@
     show("sc-battle");
     $("hudRelics").innerHTML = run.relics.map((id) => `<span class="relic-chip">${D.relicById(id).name}</span>`).join("");
     $("banner").classList.remove("hidden");
-    $("banner").textContent = kind === "boss" ? "ボス" : kind === "elite" ? "精鋭" : "交戦";
+    $("banner").textContent = kind === "boss" ? "ボス" : kind === "elite" ? "精鋭" : "進軍";
     setTimeout(() => $("banner").classList.add("hidden"), 900);
     lastT = performance.now();
     cancelAnimationFrame(raf);
@@ -553,42 +580,49 @@
     cv.height = Math.floor(window.innerHeight * devicePixelRatio);
   }
 
-  function arena() {
-    return { w: 960, h: 600 };
-  }
-
   function spawnPlayer() {
     const st = battle.st;
-    const u = {
+    const walk = D.createWalker({
+      x: 120, n: st.lg.n, facing: 1,
+      ride: 38 + st.size * 0.4,
+      stride: 26 + st.lg.n,
+      stepDur: 0.15,
+      bodyW: 34 + st.size,
+      bodyH: 16 + st.size * 0.2,
+      upper: 20 + st.size * 0.2,
+      lower: 22 + st.size * 0.2,
+      legHp: st.legs,
+    });
+    D.plantAll(walk, battle.terrain);
+    battle.units.push({
       id: "p", team: 0, kind: "player",
-      x: 140, y: 300, vx: 0, vy: 0, r: st.size,
-      hp: run.hp, maxHp: st.maxHp, angle: 0, turret: 0, subTurret: 0,
-      gait: 0, legs: st.legs.slice(),
-      cdM: 0, cdS: 0, mass: 8 + st.weight * 0.15,
-      shield: st.md.shield || 0, slow: 0,
-    };
-    battle.units.push(u);
+      x: walk.x, y: walk.y, r: st.size + 6,
+      hp: run.hp, maxHp: st.maxHp,
+      legs: st.legs.slice(), walk,
+      turret: 0, subTurret: 0,
+      cdM: 0, cdS: 0, shield: st.md.shield || 0, slow: 0,
+    });
   }
 
   function spawnProps() {
-    const A = arena();
     const rng = mulberry32(run.seed + run.floor * 13 + run.act * 7);
-    for (let i = 0; i < 10; i++) {
-      const kind = rng() < 0.35 ? "barrel" : rng() < 0.6 ? "crate" : "rock";
+    for (let i = 0; i < 14; i++) {
+      const kind = rng() < 0.4 ? "barrel" : rng() < 0.7 ? "crate" : "rock";
+      const x = 280 + rng() * (battle.len - 420);
+      const r = kind === "rock" ? 14 : 11;
       battle.props.push({
-        kind, x: 220 + rng() * (A.w - 300), y: 50 + rng() * (A.h - 100),
-        vx: 0, vy: 0, r: kind === "rock" ? 16 : 12,
+        kind, x, y: D.groundAt(battle.terrain, x) - r, r,
         hp: kind === "rock" ? 999 : kind === "barrel" ? 12 : 18,
-        mass: kind === "rock" ? 99 : 3, static: kind === "rock",
+        vx: 0, vy: 0,
       });
     }
   }
 
   function nextWave() {
     battle.wave++;
-    const A = arena();
     const rng = mulberry32(run.seed + run.act * 100 + run.floor * 20 + battle.wave * 3);
     const act = run.act;
+    const p = player();
     const list = [];
     if (battle.kind === "boss") {
       list.push(act === 0 ? "boss1" : act === 1 ? "boss2" : "boss3");
@@ -608,16 +642,36 @@
     list.forEach((kind, i) => {
       const e = D.ENEMIES[kind];
       const hpMul = 1 + act * 0.28 + (battle.kind === "elite" ? 0.25 : 0);
-      battle.units.push({
-        id: "e" + battle.wave + "-" + i, team: 1, kind,
-        x: A.w - 80 - rng() * 160, y: 60 + rng() * (A.h - 120),
-        vx: 0, vy: 0, r: e.r, hp: e.hp * hpMul, maxHp: e.hp * hpMul,
-        angle: Math.PI, turret: Math.PI, gait: rng() * 10,
-        legs: e.legs ? Array(e.legs).fill(18) : null,
-        cdM: rng() * 0.4, mass: e.boss ? 16 : 5, slow: 0,
-        spec: e, aiWait: battle.silent,
-      });
+      const x = Math.min(battle.len - 80, (p ? p.x : 120) + 340 + i * 78 + rng() * 40);
+      battle.units.push(makeEnemy(kind, x, e, hpMul, i));
     });
+  }
+
+  function makeEnemy(kind, x, e, hpMul, i) {
+    const gy = D.groundAt(battle.terrain, x);
+    const u = {
+      id: "e" + battle.wave + "-" + i, team: 1, kind,
+      x, y: gy - (e.legs ? 32 : e.r + 2),
+      r: e.r, hp: e.hp * hpMul, maxHp: e.hp * hpMul,
+      turret: Math.PI, cdM: Math.random() * 0.4, slow: 0,
+      spec: e, aiWait: battle.silent, vy: 0, facing: -1,
+    };
+    if (e.legs) {
+      u.walk = D.createWalker({
+        x, n: e.legs, facing: -1,
+        ride: e.boss ? 52 : 36,
+        stride: e.boss ? 36 : 26,
+        bodyW: e.boss ? 56 : 36,
+        bodyH: e.boss ? 24 : 16,
+        upper: e.boss ? 26 : 20,
+        lower: e.boss ? 28 : 22,
+      });
+      D.plantAll(u.walk, battle.terrain);
+      u.x = u.walk.x;
+      u.y = u.walk.y;
+      u.legs = u.walk.legs.map((l) => l.hp);
+    }
+    return u;
   }
 
   function player() {
@@ -633,16 +687,8 @@
     const raw = Math.min(0.05, (now - lastT) / 1000);
     lastT = now;
     titleWalkerT += raw;
-    if (!$("sc-title").classList.contains("hidden")) drawTitleArt(titleWalkerT);
-    if (!$("sc-hangar").classList.contains("hidden") && run) {
-      titleWalkerT += 0;
-      const st = computeStats(run.load, run.relics, run.legHp, run.hp);
-      const pv = $("preview");
-      const ctx = pv.getContext("2d");
-      ctx.fillStyle = "#101410";
-      ctx.fillRect(0, 0, pv.width, pv.height);
-      drawWalker(ctx, { x: 120, y: 120, r: st.size, angle: -0.4, turret: titleWalkerT, subTurret: -titleWalkerT, gait: titleWalkerT * 5, team: 0, legs: st.legs }, run.load, "#7a9a52");
-    }
+    if (!$("sc-title").classList.contains("hidden")) drawTitleArt(raw);
+    if (!$("sc-hangar").classList.contains("hidden") && run) drawHangarPreview(raw);
     if (!battle || $("sc-battle").classList.contains("hidden")) return;
     if (!battle.paused && !battle.ended) {
       const steps = battle.speed;
@@ -652,54 +698,55 @@
     hudBattle();
   }
 
+  function syncWalk(u) {
+    if (!u.walk) return;
+    u.x = u.walk.x;
+    u.y = u.walk.y;
+    if (u.legs) u.walk.legs.forEach((leg, i) => { leg.hp = u.legs[i]; });
+  }
+
   function updateBattle(dt) {
-    const A = arena();
     const p = player();
     const st = battle.st;
     battle.t += dt;
     battle.shake = Math.max(0, battle.shake - dt * 8);
     battle.over = Math.max(0, battle.over - dt);
     battle.overCd = Math.max(0, battle.overCd - dt);
+
     if (st.md.repair && p.hp > 0) {
       const rate = hasRelic("scrapheart") ? st.md.repair * 0.6 : st.md.repair;
       p.hp = Math.min(p.maxHp, p.hp + rate * dt);
     }
-    if (st.md.mines) {
-      battle.mineCd -= dt;
-      if (battle.mineCd <= 0 && Math.hypot(p.vx, p.vy) > 20) {
-        battle.mines.push({ x: p.x, y: p.y, r: 8, team: 0, life: 12 });
-        battle.mineCd = 1.1;
-      }
-    }
 
-    // player AI
     if (p.hp > 0) {
+      const slope = D.slopeAt(battle.terrain, p.walk.x);
+      let wish = st.speed * 0.92 * (battle.over > 0 ? 1.28 : 1);
+      if (slope > 0.35) wish *= 0.72;
+      const ahead = enemies().filter((e) => e.x > p.x - 20);
+      if (ahead.length && Math.min(...ahead.map((e) => e.x)) - p.x < 90) wish *= 0.45;
+      if (p.walk.x > battle.len - 70) wish = 0;
+      D.stepWalker(p.walk, battle.terrain, dt, wish, battle.dust);
+      p.walk.legs.forEach((leg, i) => { p.legs[i] = leg.hp; });
+      syncWalk(p);
+
+      if (st.md.mines) {
+        battle.mineCd -= dt;
+        if (battle.mineCd <= 0) {
+          battle.mines.push({ x: p.x - 18, y: D.groundAt(battle.terrain, p.x - 18) - 4, r: 8, life: 14 });
+          battle.mineCd = 1.15;
+        }
+      }
+
       const tgt = pickTarget(p);
       if (tgt) {
-        const want = Math.min(st.mn.range * st.range * 0.72, 200);
-        const d = dist(p, tgt);
-        const dir = angTo(p, tgt);
-        let mx = Math.cos(dir);
-        let my = Math.sin(dir);
-        if (d < want * 0.7) { mx *= -1; my *= -1; }
-        const strafe = (st.lg.strafe || 1) * 0.85;
-        mx += Math.cos(dir + Math.PI / 2) * Math.sin(battle.t * 1.3) * strafe;
-        my += Math.sin(dir + Math.PI / 2) * Math.sin(battle.t * 1.3) * strafe;
-        const spd = st.speed * (battle.over > 0 ? 1.35 : 1) * (p.slow > 0 ? 0.5 : 1);
-        p.vx += mx * spd * dt * 3.2;
-        p.vy += my * spd * dt * 3.2;
-        p.angle += angDiff(p.angle, Math.atan2(p.vy, p.vx)) * clamp(dt * 4, 0, 1);
         const aim = angTo(p, tgt);
         const turn = st.turn * (hasRelic("hunter") ? 1.4 : 1) * dt;
         p.turret += clamp(angDiff(p.turret, aim), -turn, turn);
         p.subTurret += clamp(angDiff(p.subTurret, aim), -turn * 1.2, turn * 1.2);
-        tryFire(p, st.mn, p.turret, "cdM", dt, true);
-        if (st.sb.pellets) tryFire(p, st.sb, p.subTurret, "cdS", dt, true);
-      }
-      p.gait += Math.hypot(p.vx, p.vy) * dt * 0.08;
-      if (st.lg.dash && battle.over > 0) {
-        p.vx += Math.cos(p.angle) * 40 * dt;
-        p.vy += Math.sin(p.angle) * 40 * dt;
+        p.walk.turret = p.turret;
+        p.walk.subTurret = p.subTurret;
+        tryFire(p, st.mn, p.turret, "cdM", dt);
+        if (st.sb.pellets) tryFire(p, st.sb, p.subTurret, "cdS", dt);
       }
     }
 
@@ -707,84 +754,88 @@
       if (u.team !== 1 || u.hp <= 0) continue;
       u.slow = Math.max(0, u.slow - dt);
       u.aiWait = Math.max(0, (u.aiWait || 0) - dt);
-      if (u.aiWait > 0) continue;
       const e = u.spec;
-      if (e.spd > 0 && p.hp > 0) {
-        const d = dist(u, p);
-        const dir = angTo(u, p);
-        let mx = Math.cos(dir), my = Math.sin(dir);
-        if (!e.boom && d < e.range * 0.55) { mx *= -0.4; my *= -0.4; }
-        const spd = e.spd * (u.slow > 0 ? 0.45 : 1);
-        u.vx += mx * spd * dt * 2.6;
-        u.vy += my * spd * dt * 2.6;
-        u.angle = Math.atan2(u.vy, u.vx);
-        u.gait += Math.hypot(u.vx, u.vy) * dt * 0.08;
-      }
-      u.turret += angDiff(u.turret, p.hp > 0 ? angTo(u, p) : u.turret) * clamp(dt * 3, 0, 1);
-      u.cdM -= dt;
-      if (p.hp > 0 && dist(u, p) < e.range && u.cdM <= 0) {
-        u.cdM = e.rate;
-        if (e.boom) {
-          explode(u.x, u.y, 42, e.dmg, 1);
-          u.hp = 0;
-        } else if (e.mortar) {
-          battle.shots.push({ x: p.x + (Math.random() - 0.5) * 40, y: p.y + (Math.random() - 0.5) * 40, vx: 0, vy: 0, r: 6, dmg: e.dmg, splash: e.splash, team: 1, life: 0.85, mortar: 1, tx: p.x, ty: p.y });
-        } else {
-          const a = u.turret + (Math.random() - 0.5) * 0.1;
-          battle.shots.push({
-            x: u.x, y: u.y, vx: Math.cos(a) * 280, vy: Math.sin(a) * 280,
-            r: 3, dmg: e.dmg, splash: e.splash || 0, team: 1, life: 1.6,
-          });
-        }
-      }
-      if (e.spike) {}
-    }
-
-    // integrate units
-    for (const u of battle.units) {
-      if (u.hp <= 0) continue;
-      u.x += u.vx * dt;
-      u.y += u.vy * dt;
-      u.vx *= Math.pow(0.08, dt);
-      u.vy *= Math.pow(0.08, dt);
-      bounceWall(u, A);
-      pSlowContact(u);
-    }
-    for (const pr of battle.props) {
-      if (pr.hp <= 0) continue;
-      if (!pr.static) {
-        pr.x += pr.vx * dt;
-        pr.y += pr.vy * dt;
-        pr.vx *= Math.pow(0.05, dt);
-        pr.vy *= Math.pow(0.05, dt);
-        bounceWall(pr, A);
-      }
-    }
-
-    collideAll();
-
-    // shots
-    for (const s of battle.shots) {
-      s.life -= dt;
-      if (s.mortar) {
-        if (s.life <= 0) {
-          explode(s.tx, s.ty, s.splash, s.dmg, 1);
-          s.life = 0;
+      if (u.aiWait > 0) {
+        if (u.walk) {
+          D.stepWalker(u.walk, battle.terrain, dt, 0, null);
+          syncWalk(u);
         }
         continue;
       }
+      if (u.walk) {
+        const dir = p.x < u.x ? -1 : 1;
+        u.walk.facing = dir;
+        const wish = (p.hp > 0 ? dir * e.spd * (u.slow > 0 ? 0.45 : 1) : 0);
+        D.stepWalker(u.walk, battle.terrain, dt, wish, battle.dust);
+        syncWalk(u);
+      } else if (e.spd > 0 && p.hp > 0) {
+        const dir = p.x < u.x ? -1 : 1;
+        u.x += dir * e.spd * (u.slow > 0 ? 0.45 : 1) * dt;
+        if (e.boom || u.kind === "mite") {
+          u.vy += 900 * dt;
+          u.y += u.vy * dt;
+          const floor = D.groundAt(battle.terrain, u.x) - u.r;
+          if (u.y > floor) { u.y = floor; u.vy = u.kind === "mite" ? -180 : 0; }
+        } else {
+          u.y = D.groundAt(battle.terrain, u.x) - u.r;
+        }
+      } else {
+        u.y = D.groundAt(battle.terrain, u.x) - u.r;
+      }
+
+      u.turret += angDiff(u.turret, p.hp > 0 ? angTo(u, p) : u.turret) * clamp(dt * 3, 0, 1);
+      u.cdM -= dt;
+      const reach = e.range + 40;
+      if (p.hp > 0 && Math.abs(u.x - p.x) < reach && u.cdM <= 0) {
+        u.cdM = e.rate;
+        if (e.boom && Math.abs(u.x - p.x) < 28) {
+          explode(u.x, u.y, 42, e.dmg, 1);
+          u.hp = 0;
+        } else if (e.mortar) {
+          battle.shots.push({
+            x: u.x, y: u.y, vx: (p.x - u.x) * 0.55, vy: -280,
+            r: 5, dmg: e.dmg, splash: e.splash, team: 1, life: 2.4, grav: 420,
+          });
+        } else if (!e.boom) {
+          const a = u.turret + (Math.random() - 0.5) * 0.08;
+          battle.shots.push({
+            x: u.x, y: u.y, vx: Math.cos(a) * 280, vy: Math.sin(a) * 280,
+            r: 3, dmg: e.dmg, splash: e.splash || 0, team: 1, life: 1.8, grav: 40,
+          });
+        }
+      }
+      if (st.ar.spike && Math.abs(u.x - p.x) < u.r + p.r && Math.abs(u.y - p.y) < 28) {
+        hurt(u, st.ar.spike * 0.02, 0);
+      }
+    }
+
+    for (const pr of battle.props) {
+      if (pr.hp <= 0) continue;
+      pr.vy += 700 * dt;
+      pr.x += pr.vx * dt;
+      pr.y += pr.vy * dt;
+      const floor = D.groundAt(battle.terrain, pr.x) - pr.r;
+      if (pr.y > floor) { pr.y = floor; pr.vy = 0; pr.vx *= 0.8; }
+    }
+
+    for (const s of battle.shots) {
+      s.life -= dt;
       if (s.home) {
         const t = s.team === 0 ? pickTarget(p) : p;
         if (t && t.hp > 0) {
           const a = angTo(s, t);
-          const sp = Math.hypot(s.vx, s.vy);
+          const sp = Math.hypot(s.vx, s.vy) || 200;
           s.vx = lerp(s.vx, Math.cos(a) * sp, 0.08);
           s.vy = lerp(s.vy, Math.sin(a) * sp, 0.08);
         }
       }
+      s.vy += (s.grav || 0) * dt;
       s.x += s.vx * dt;
       s.y += s.vy * dt;
-      if (s.x < 0 || s.y < 0 || s.x > A.w || s.y > A.h) s.life = 0;
+      if (s.y > D.groundAt(battle.terrain, s.x)) {
+        if (s.splash) explode(s.x, D.groundAt(battle.terrain, s.x), s.splash, s.dmg, s.team);
+        s.life = 0;
+      }
       hitWorld(s);
     }
     battle.shots = battle.shots.filter((s) => s.life > 0);
@@ -792,7 +843,7 @@
     for (const m of battle.mines) {
       m.life -= dt;
       for (const u of enemies()) {
-        if (dist(m, u) < m.r + u.r) {
+        if (Math.hypot(u.x - m.x, u.y - m.y) < m.r + u.r) {
           explode(m.x, m.y, 36, 22, 0);
           m.life = 0;
         }
@@ -804,19 +855,20 @@
       f.life -= dt;
       f.x += (f.vx || 0) * dt;
       f.y += (f.vy || 0) * dt;
+      if (f.vy != null) f.vy += 500 * dt;
     }
     battle.fx = battle.fx.filter((f) => f.life > 0);
+    for (const d of battle.dust) d.life -= dt;
+    battle.dust = battle.dust.filter((d) => d.life > 0);
 
-    // deaths
     for (const u of battle.units) {
       if (u.hp <= 0 && !u.dead) {
         u.dead = true;
         if (u.team === 1) {
-          const gain = Math.round(u.spec.scrap * (hasRelic("salvage") ? 1.4 : 1));
-          battle.scrapGain += gain;
+          battle.scrapGain += Math.round(u.spec.scrap * (hasRelic("salvage") ? 1.4 : 1));
           run.kills++;
           if (hasRelic("chain")) explode(u.x, u.y, 40, 16, 0);
-          burst(u.x, u.y, u.spec.color, 10);
+          burst(u.x, u.y, u.spec.color, 12);
           D.sfx.boom();
         }
       }
@@ -835,13 +887,6 @@
     }
   }
 
-  function pSlowContact(u) {
-    const p = player();
-    if (u.team === 1 && battle.st.ar.spike && dist(u, p) < u.r + p.r + 2) {
-      hurt(u, battle.st.ar.spike * 0.02, 0);
-    }
-  }
-
   function pickTarget(p) {
     const list = enemies();
     if (!list.length) return null;
@@ -850,19 +895,18 @@
       if (f) return f;
       battle.focus = null;
     }
-    list.sort((a, b) => dist(p, a) - dist(p, b));
+    list.sort((a, b) => Math.abs(a.x - p.x) - Math.abs(b.x - p.x));
     return list[0];
   }
 
-  function tryFire(p, wpn, aim, cdKey, dt, isPlayer) {
+  function tryFire(p, wpn, aim, cdKey, dt) {
     p[cdKey] -= dt;
     const tgt = pickTarget(p);
     if (!tgt || p[cdKey] > 0) return;
     const range = wpn.range * battle.st.range;
     if (dist(p, tgt) > range) return;
-    if (Math.abs(angDiff(aim, angTo(p, tgt))) > 0.18) return;
-    const rate = wpn.rate / (battle.st.fire * (battle.over > 0 ? 1.25 : 1));
-    p[cdKey] = rate;
+    if (Math.abs(angDiff(aim, angTo(p, tgt))) > 0.2) return;
+    p[cdKey] = wpn.rate / (battle.st.fire * (battle.over > 0 ? 1.25 : 1));
     const pellets = wpn.pellets || 1;
     for (let i = 0; i < pellets; i++) {
       const a = aim + (Math.random() - 0.5) * wpn.spread * 2;
@@ -870,28 +914,29 @@
       let dmg = wpn.dmg * battle.st.dmg * (1 + (run.overcharge || 0) * 0.18);
       if (hasRelic("swarm") && tgt.r < 12) dmg *= 1.35;
       battle.shots.push({
-        x: p.x + Math.cos(a) * (p.r + 6),
-        y: p.y + Math.sin(a) * (p.r + 6),
+        x: p.x + Math.cos(a) * 18,
+        y: p.y - 4 + Math.sin(a) * 8,
         vx: Math.cos(a) * spd, vy: Math.sin(a) * spd,
-        r: wpn.flame ? 5 : 3, dmg, splash: wpn.splash, team: 0, life: wpn.flame ? 0.28 : 1.4,
+        r: wpn.flame ? 5 : 3, dmg, splash: wpn.splash, team: 0,
+        life: wpn.flame ? 0.28 : 1.5,
         pierce: wpn.pierce || 0, home: wpn.home, emp: wpn.emp, flame: wpn.flame,
+        grav: wpn.home ? 0 : wpn.id === "cannon" || wpn.splash ? 220 : 30,
       });
     }
-    const rec = wpn.recoil / (6 + battle.st.stab * 8);
-    p.vx -= Math.cos(aim) * rec;
-    p.vy -= Math.sin(aim) * rec;
+    p.walk.x -= Math.cos(aim) * (wpn.recoil / (18 + battle.st.stab * 10));
     if (hasRelic("hotbarrel") && Math.random() < 0.04) hurt(p, 3, 0);
     D.sfx.shot();
-    battle.fx.push({ x: p.x + Math.cos(aim) * p.r, y: p.y + Math.sin(aim) * p.r, life: 0.08, kind: "flash" });
+    battle.fx.push({ x: p.x + Math.cos(aim) * 20, y: p.y - 4, life: 0.08, kind: "flash" });
   }
 
   function hitWorld(s) {
+    if (s.life <= 0) return;
     const targets = s.team === 0 ? enemies() : [player()].filter((u) => u.hp > 0);
     for (const u of targets) {
-      if (dist(s, u) < s.r + u.r) {
+      if (Math.hypot(s.x - u.x, s.y - u.y) < s.r + u.r + 4) {
         if (s.splash) explode(s.x, s.y, s.splash, s.dmg, s.team);
         else hurt(u, s.dmg, s.team, s);
-        if (s.emp) u.slow = 2.2;
+        if (s.emp && u.team === 1) u.slow = 2.2;
         if (s.pierce > 0) s.pierce--;
         else s.life = 0;
         D.sfx.hit();
@@ -900,8 +945,10 @@
     }
     for (const pr of battle.props) {
       if (pr.hp <= 0) continue;
-      if (dist(s, pr) < s.r + pr.r) {
+      if (Math.hypot(s.x - pr.x, s.y - pr.y) < s.r + pr.r) {
         pr.hp -= s.dmg;
+        pr.vx += Math.sign(s.vx) * 40;
+        pr.vy -= 80;
         if (pr.kind === "barrel" && pr.hp <= 0) explode(pr.x, pr.y, 54, 26, s.team);
         if (s.splash) explode(s.x, s.y, s.splash, s.dmg, s.team);
         s.life = 0;
@@ -928,39 +975,27 @@
           if (u.legs[i] < 0) u.legs[i] = 0;
         }
       }
-      if (hasRelic("overcharge")) burst(u.x, u.y, "#f0c14a", 3);
     }
     u.hp -= dmg;
-    battle.fx.push({ x: u.x, y: u.y - 10, life: 0.5, kind: "dmg", text: Math.round(dmg) });
-    const kb = 30;
-    if (shot) {
-      const a = Math.atan2(shot.vy, shot.vx);
-      u.vx += Math.cos(a) * kb / (u.mass || 6);
-      u.vy += Math.sin(a) * kb / (u.mass || 6);
-    }
+    battle.fx.push({ x: u.x, y: u.y - 16, life: 0.5, kind: "dmg", text: Math.round(dmg) });
   }
 
   function explode(x, y, rad, dmg, team) {
     battle.shake = Math.min(10, battle.shake + 4);
-    burst(x, y, "#e0a060", 14);
+    burst(x, y, "#e0a060", 16);
     D.sfx.boom();
-    const hit = (u) => {
+    battle.units.forEach((u) => {
+      if (u.hp <= 0) return;
       const d = Math.hypot(u.x - x, u.y - y);
-      if (d < rad + u.r) {
-        hurt(u, dmg * (1 - d / (rad + u.r)), team, { splash: 1, vx: u.x - x, vy: u.y - y });
-        const a = Math.atan2(u.y - y, u.x - x);
-        u.vx += Math.cos(a) * 80;
-        u.vy += Math.sin(a) * 80;
-      }
-    };
-    battle.units.forEach((u) => { if (u.hp > 0) hit(u); });
+      if (d < rad + u.r) hurt(u, dmg * (1 - d / (rad + u.r)), team, { splash: 1 });
+    });
     battle.props.forEach((pr) => {
       if (pr.hp <= 0) return;
       const d = Math.hypot(pr.x - x, pr.y - y);
       if (d < rad + pr.r) {
         pr.hp -= dmg;
         pr.vx += ((pr.x - x) / (d || 1)) * 90;
-        pr.vy += ((pr.y - y) / (d || 1)) * 90;
+        pr.vy -= 120;
         if (pr.kind === "barrel" && pr.hp <= 0) explode(pr.x, pr.y, 54, 26, team);
       }
     });
@@ -969,47 +1004,143 @@
   function burst(x, y, color, n) {
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2;
-      const s = 40 + Math.random() * 80;
-      battle.fx.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.35 + Math.random() * 0.2, kind: "p", color });
+      const s = 40 + Math.random() * 90;
+      battle.fx.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 40, life: 0.4, kind: "p", color });
     }
   }
 
-  function bounceWall(u, A) {
-    if (u.x < u.r) { u.x = u.r; u.vx = Math.abs(u.vx) * 0.4; }
-    if (u.y < u.r) { u.y = u.r; u.vy = Math.abs(u.vy) * 0.4; }
-    if (u.x > A.w - u.r) { u.x = A.w - u.r; u.vx = -Math.abs(u.vx) * 0.4; }
-    if (u.y > A.h - u.r) { u.y = A.h - u.r; u.vy = -Math.abs(u.vy) * 0.4; }
+  function cam() {
+    const cv = $("battle");
+    const sc = cv.height / VIEW_H;
+    const viewW = cv.width / sc;
+    const p = player();
+    const camX = clamp((p ? p.x : 120) - viewW * 0.3, 0, Math.max(0, battle.len - viewW));
+    return { sc, viewW, camX };
   }
 
-  function collideAll() {
-    const bodies = battle.units.filter((u) => u.hp > 0).concat(battle.props.filter((p) => p.hp > 0));
-    for (let i = 0; i < bodies.length; i++) {
-      for (let j = i + 1; j < bodies.length; j++) {
-        const a = bodies[i], b = bodies[j];
-        const dx = b.x - a.x, dy = b.y - a.y;
-        const d = Math.hypot(dx, dy) || 0.001;
-        const min = a.r + b.r;
-        if (d < min) {
-          const nx = dx / d, ny = dy / d;
-          const overlap = min - d;
-          const ma = a.static ? 0 : 1 / (a.mass || 5);
-          const mb = b.static ? 0 : 1 / (b.mass || 5);
-          const s = ma + mb || 1;
-          a.x -= nx * overlap * (ma / s);
-          a.y -= ny * overlap * (ma / s);
-          b.x += nx * overlap * (mb / s);
-          b.y += ny * overlap * (mb / s);
-          const rv = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
-          if (rv < 0) {
-            const imp = -rv * 0.6;
-            a.vx -= nx * imp * ma;
-            a.vy -= ny * imp * ma;
-            b.vx += nx * imp * mb;
-            b.vy += ny * imp * mb;
-          }
+  function drawBattle() {
+    const cv = $("battle");
+    const ctx = cv.getContext("2d");
+    const { sc, viewW, camX } = cam();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = "#0a0d0b";
+    ctx.fillRect(0, 0, cv.width, cv.height);
+    const shx = (Math.random() - 0.5) * battle.shake * devicePixelRatio;
+    const shy = (Math.random() - 0.5) * battle.shake * devicePixelRatio;
+    ctx.setTransform(sc, 0, 0, sc, shx, shy);
+    ctx.translate(-camX, 0);
+
+    D.drawTerrain(ctx, battle.terrain, camX, viewW, VIEW_H, D.ACTS[run.act]);
+
+    for (const pr of battle.props) {
+      if (pr.hp <= 0) continue;
+      ctx.fillStyle = pr.kind === "barrel" ? "#8a4030" : pr.kind === "crate" ? "#6a5a38" : "#4a5248";
+      ctx.beginPath();
+      ctx.arc(pr.x, pr.y, pr.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (const m of battle.mines) {
+      ctx.fillStyle = "#d4a017";
+      ctx.fillRect(m.x - 4, m.y - 3, 8, 5);
+    }
+    for (const d of battle.dust) {
+      ctx.globalAlpha = clamp(d.life * 3, 0, 1);
+      ctx.fillStyle = "#cfc6b0";
+      ctx.fillRect(d.x, d.y - 2, 3, 2);
+      ctx.globalAlpha = 1;
+    }
+    for (const s of battle.shots) {
+      ctx.fillStyle = s.team === 0 ? (s.flame ? "#e08030" : "#f0c14a") : "#e07060";
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    for (const u of battle.units) {
+      if (u.hp <= 0) continue;
+      if (u.team === 0) {
+        D.drawWalker(ctx, u.walk, run.load, "#6f8f4a");
+        if (u.shield > 0) {
+          ctx.strokeStyle = "rgba(140,200,220,0.7)";
+          ctx.beginPath();
+          ctx.arc(u.x, u.y, u.r + 10, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      } else if (u.walk) {
+        u.walk.turret = u.turret;
+        D.drawWalker(ctx, u.walk, { legs: u.spec.legs === 8 ? "octo" : "hex", main: "mg", sub: "none", armor: "bare" }, u.spec.color);
+      } else {
+        ctx.fillStyle = u.spec.color;
+        ctx.beginPath();
+        ctx.arc(u.x, u.y, u.r, 0, Math.PI * 2);
+        ctx.fill();
+        if (u.spec.turret || u.spec.mortar) {
+          ctx.save();
+          ctx.translate(u.x, u.y);
+          ctx.rotate(u.turret);
+          ctx.fillStyle = "#e6e0d2";
+          ctx.fillRect(0, -2, u.r + 8, 4);
+          ctx.restore();
         }
       }
+      if (battle.focus === u.id) {
+        ctx.strokeStyle = "#f0c14a";
+        ctx.strokeRect(u.x - u.r - 6, u.y - u.r - 8, (u.r + 6) * 2, (u.r + 8) * 2);
+      }
+      ctx.fillStyle = "#1a100c";
+      ctx.fillRect(u.x - 14, u.y - u.r - 16, 28, 3);
+      ctx.fillStyle = u.team === 0 ? "#6aaa62" : "#c4452d";
+      ctx.fillRect(u.x - 14, u.y - u.r - 16, 28 * clamp(u.hp / u.maxHp, 0, 1), 3);
     }
+
+    for (const f of battle.fx) {
+      if (f.kind === "p") {
+        ctx.fillStyle = f.color;
+        ctx.globalAlpha = clamp(f.life * 3, 0, 1);
+        ctx.fillRect(f.x, f.y, 3, 3);
+        ctx.globalAlpha = 1;
+      } else if (f.kind === "flash") {
+        ctx.fillStyle = "#fff4c8";
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, 6, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (f.kind === "dmg") {
+        ctx.fillStyle = "#f0c14a";
+        ctx.font = "12px Share Tech Mono";
+        ctx.fillText(f.text, f.x, f.y - (0.5 - f.life) * 20);
+      }
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  }
+
+  function hudBattle() {
+    const p = player();
+    const st = battle.st;
+    $("hudName").textContent = st.ch.name;
+    $("hudHp").style.width = clamp(p.hp / p.maxHp, 0, 1) * 100 + "%";
+    const alive = p.legs.filter((h) => h > 0).length;
+    $("hudLegs").textContent = "脚 " + alive + "/" + p.legs.length + (p.shield ? "  盾 " + Math.ceil(p.shield) : "");
+    $("hudWave").textContent = battle.kind === "boss" ? "ボス" : "波 " + battle.wave + "/" + battle.waves;
+    const sec = battle.t | 0;
+    $("hudTime").textContent = Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0");
+    $("hudScrap").textContent = "屑鉄 " + (run.scrap + battle.scrapGain);
+    $("hudFocus").textContent = battle.focus ? "目標: 指定" : "目標: 自動";
+    $("btnSpd").textContent = "速度 " + battle.speed + "x";
+  }
+
+  function battleClick(ev) {
+    if (!battle || battle.ended) return;
+    const cv = $("battle");
+    const r = cv.getBoundingClientRect();
+    const { sc, camX } = cam();
+    const x = ((ev.clientX - r.left) * devicePixelRatio) / sc + camX;
+    const y = ((ev.clientY - r.top) * devicePixelRatio) / sc;
+    let best = null, bd = 36;
+    for (const u of enemies()) {
+      const d = Math.hypot(u.x - x, u.y - y);
+      if (d < bd) { bd = d; best = u; }
+    }
+    battle.focus = best ? best.id : null;
   }
 
   function finishBattle() {
@@ -1090,217 +1221,6 @@
       <button class="btn wide primary" id="ovOk">工廠へ戻る</button>`);
     $("ovOk").onclick = closeOverlay;
     startTitleLoop();
-  }
-
-  /* ---------- draw ---------- */
-  function drawWalker(ctx, u, load, color) {
-    const lg = D.partById("legs", load.legs);
-    const n = u.legs ? u.legs.length : lg.n;
-    ctx.save();
-    ctx.translate(u.x, u.y);
-    ctx.fillStyle = "rgba(0,0,0,0.28)";
-    ctx.beginPath();
-    ctx.ellipse(3, 5, u.r + 10, u.r + 4, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.rotate(u.angle);
-    for (let i = 0; i < n; i++) {
-      const alive = !u.legs || u.legs[i] > 0;
-      const a = (i / n) * Math.PI * 2 + 0.2;
-      const step = Math.sin((u.gait || 0) + i * 1.7) * (alive ? 7 : 2);
-      const hip = u.r * 0.65;
-      const foot = u.r + (lg.id === "crab" ? 18 : 15) + step;
-      const hx = Math.cos(a) * hip, hy = Math.sin(a) * hip;
-      const fx = Math.cos(a) * foot, fy = Math.sin(a) * foot;
-      const mx = (hx + fx) / 2 + Math.cos(a + 1.2) * 5;
-      const my = (hy + fy) / 2 + Math.sin(a + 1.2) * 5;
-      ctx.strokeStyle = alive ? "#cfc6b0" : "#5a4038";
-      ctx.lineWidth = alive ? 3 : 2;
-      ctx.beginPath();
-      ctx.moveTo(hx, hy);
-      ctx.lineTo(mx, my);
-      ctx.lineTo(fx, fy);
-      ctx.stroke();
-      ctx.fillStyle = alive ? "#e6e0d2" : "#5a4038";
-      ctx.beginPath();
-      ctx.arc(fx, fy, 2.4, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.fillStyle = color;
-    ctx.strokeStyle = "#1a211c";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, u.r + 2, u.r - 2, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    if (load.armor === "spike") {
-      ctx.strokeStyle = "#d8d0c0";
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2;
-        ctx.beginPath();
-        ctx.moveTo(Math.cos(a) * u.r, Math.sin(a) * u.r);
-        ctx.lineTo(Math.cos(a) * (u.r + 5), Math.sin(a) * (u.r + 5));
-        ctx.stroke();
-      }
-    }
-    ctx.restore();
-
-    // turrets in world angle
-    drawTurret(ctx, u, u.turret, load.main, 10, "#d4a017");
-    if (load.sub && load.sub !== "none") drawTurret(ctx, u, u.subTurret || u.turret, load.sub, 6, "#cfc6b0");
-  }
-
-  function drawTurret(ctx, u, ang, id, len, col) {
-    ctx.save();
-    ctx.translate(u.x, u.y);
-    ctx.rotate(ang);
-    ctx.fillStyle = "#2a3328";
-    ctx.beginPath();
-    ctx.arc(0, 0, 6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = col;
-    const w = id === "cannon" || id === "rail" ? 4 : id === "flame" ? 5 : 3;
-    ctx.fillRect(4, -w / 2, len + (id === "rail" ? 8 : 0), w);
-    ctx.restore();
-  }
-
-  function drawBattle() {
-    const cv = $("battle");
-    const ctx = cv.getContext("2d");
-    const A = arena();
-    const sx = cv.width / A.w;
-    const sy = cv.height / A.h;
-    const sc = Math.min(sx, sy);
-    const ox = (cv.width - A.w * sc) / 2;
-    const oy = (cv.height - A.h * sc) / 2;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = "#0a0d0b";
-    ctx.fillRect(0, 0, cv.width, cv.height);
-    const shx = (Math.random() - 0.5) * battle.shake * devicePixelRatio;
-    const shy = (Math.random() - 0.5) * battle.shake * devicePixelRatio;
-    ctx.setTransform(sc, 0, 0, sc, ox + shx, oy + shy);
-
-    const act = D.ACTS[run.act];
-    ctx.fillStyle = act.ground;
-    ctx.fillRect(0, 0, A.w, A.h);
-    ctx.strokeStyle = act.grid;
-    ctx.lineWidth = 1;
-    for (let x = 0; x < A.w; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, A.h); ctx.stroke(); }
-    for (let y = 0; y < A.h; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(A.w, y); ctx.stroke(); }
-
-    for (const pr of battle.props) {
-      if (pr.hp <= 0) continue;
-      ctx.fillStyle = pr.kind === "barrel" ? "#8a4030" : pr.kind === "crate" ? "#6a5a38" : "#4a5248";
-      ctx.beginPath();
-      ctx.arc(pr.x, pr.y, pr.r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    for (const m of battle.mines) {
-      ctx.fillStyle = "#d4a017";
-      ctx.beginPath();
-      ctx.arc(m.x, m.y, 4, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    for (const s of battle.shots) {
-      if (s.mortar) {
-        ctx.strokeStyle = "rgba(220,80,60,0.7)";
-        ctx.beginPath();
-        ctx.arc(s.tx, s.ty, 10 + (1 - s.life) * 16, 0, Math.PI * 2);
-        ctx.stroke();
-        continue;
-      }
-      ctx.fillStyle = s.team === 0 ? (s.flame ? "#e08030" : "#f0c14a") : "#e07060";
-      ctx.beginPath();
-      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    for (const u of battle.units) {
-      if (u.hp <= 0) continue;
-      if (u.team === 0) {
-        drawWalker(ctx, u, run.load, "#6f8f4a");
-        if (u.shield > 0) {
-          ctx.strokeStyle = "rgba(140,200,220,0.7)";
-          ctx.beginPath();
-          ctx.arc(u.x, u.y, u.r + 8, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-      } else if (u.spec.legs) {
-        drawWalker(ctx, u, { legs: u.spec.legs === 8 ? "octo" : "hex", main: "mg", sub: "none", armor: "bare" }, u.spec.color);
-      } else {
-        ctx.fillStyle = u.spec.color;
-        ctx.beginPath();
-        ctx.arc(u.x, u.y, u.r, 0, Math.PI * 2);
-        ctx.fill();
-        if (u.spec.turret || u.spec.mortar) {
-          ctx.save();
-          ctx.translate(u.x, u.y);
-          ctx.rotate(u.turret);
-          ctx.fillStyle = "#e6e0d2";
-          ctx.fillRect(0, -2, u.r + 8, 4);
-          ctx.restore();
-        }
-      }
-      if (battle.focus === u.id) {
-        ctx.strokeStyle = "#f0c14a";
-        ctx.strokeRect(u.x - u.r - 6, u.y - u.r - 6, (u.r + 6) * 2, (u.r + 6) * 2);
-      }
-      ctx.fillStyle = "#1a100c";
-      ctx.fillRect(u.x - 12, u.y - u.r - 10, 24, 3);
-      ctx.fillStyle = u.team === 0 ? "#6aaa62" : "#c4452d";
-      ctx.fillRect(u.x - 12, u.y - u.r - 10, 24 * clamp(u.hp / u.maxHp, 0, 1), 3);
-    }
-
-    for (const f of battle.fx) {
-      if (f.kind === "p") {
-        ctx.fillStyle = f.color;
-        ctx.globalAlpha = clamp(f.life * 3, 0, 1);
-        ctx.fillRect(f.x, f.y, 3, 3);
-        ctx.globalAlpha = 1;
-      } else if (f.kind === "flash") {
-        ctx.fillStyle = "#fff4c8";
-        ctx.beginPath();
-        ctx.arc(f.x, f.y, 6, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (f.kind === "dmg") {
-        ctx.fillStyle = "#f0c14a";
-        ctx.font = "12px Share Tech Mono";
-        ctx.fillText(f.text, f.x, f.y - (0.5 - f.life) * 20);
-      }
-    }
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-  }
-
-  function hudBattle() {
-    const p = player();
-    const st = battle.st;
-    $("hudName").textContent = st.ch.name;
-    $("hudHp").style.width = clamp(p.hp / p.maxHp, 0, 1) * 100 + "%";
-    const alive = p.legs.filter((h) => h > 0).length;
-    $("hudLegs").textContent = "脚 " + alive + "/" + p.legs.length + (p.shield ? "  盾 " + Math.ceil(p.shield) : "");
-    $("hudWave").textContent = (battle.kind === "boss" ? "ボス" : "波 " + battle.wave + "/" + battle.waves);
-    const sec = battle.t | 0;
-    $("hudTime").textContent = Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0");
-    $("hudScrap").textContent = "屑鉄 " + (run.scrap + battle.scrapGain);
-    $("hudFocus").textContent = battle.focus ? "目標: 指定" : "目標: 自動";
-    $("btnSpd").textContent = "速度 " + battle.speed + "x";
-  }
-
-  function battleClick(ev) {
-    if (!battle || battle.ended) return;
-    const cv = $("battle");
-    const A = arena();
-    const r = cv.getBoundingClientRect();
-    const sc = Math.min(cv.width / A.w, cv.height / A.h);
-    const ox = (cv.width - A.w * sc) / 2;
-    const oy = (cv.height - A.h * sc) / 2;
-    const x = ((ev.clientX - r.left) * devicePixelRatio - ox) / sc;
-    const y = ((ev.clientY - r.top) * devicePixelRatio - oy) / sc;
-    let best = null, bd = 28;
-    for (const u of enemies()) {
-      const d = Math.hypot(u.x - x, u.y - y);
-      if (d < bd) { bd = d; best = u; }
-    }
-    battle.focus = best ? best.id : null;
   }
 
   /* ---------- run end / title ---------- */

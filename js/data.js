@@ -87,9 +87,9 @@
   ];
 
   const ACTS = [
-    { name: "外縁廃棄帯", ground: "#2a3328", grid: "#354034", fog: "#1a2218" },
-    { name: "補給線", ground: "#2c2a24", grid: "#3a3830", fog: "#1c1a16" },
-    { name: "工廠中枢", ground: "#2a2428", grid: "#3a3036", fog: "#1a1418" },
+    { name: "外縁廃棄帯", ground: "#3a4634", grid: "#6a7a58", fog: "#1a2218", sky: "#1c2822", hill: "#243028" },
+    { name: "補給線", ground: "#463e32", grid: "#7a6e58", fog: "#1c1a16", sky: "#242018", hill: "#2c2820" },
+    { name: "工廠中枢", ground: "#46343a", grid: "#7a5864", fog: "#1a1418", sky: "#22181c", hill: "#2c2026" },
   ];
 
   const START_UNLOCK = ["scout", "standard", "quad", "hex", "mg", "cannon", "none", "twinmg", "bare", "composite", "stock", "drone"];

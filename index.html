@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0c100e">
-  <meta name="description" content="多脚戦車を組んで出撃し、物理演算の戦場を眺めるローグライク。">
+  <meta name="description" content="多脚戦車を組んで出撃し、横から歩く戦場を眺めるローグライク。">
   <title>脚機工廠</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17,7 +17,7 @@
       <div class="brand">WALKER FOUNDRY</div>
       <h1>脚機工廠</h1>
       <div class="logo-sub">組んで、出して、眺めろ</div>
-      <canvas id="titleArt" class="title-art" width="420" height="180"></canvas>
+      <canvas id="titleArt" class="title-art" width="560" height="220"></canvas>
       <div class="row">
         <button class="btn primary big" id="btnNew">出撃準備</button>
         <button class="btn big" id="btnCont" disabled>続きから</button>
@@ -25,7 +25,7 @@
       <div class="muted" id="metaLine">工廠等級 0</div>
       <p class="howto">
         胴体・脚・タレットを組んでマップを進む。<br>
-        戦闘は自動。クリックで優先目標、空白で過負荷、1/2/3で速度変更。<br>
+        脚機は自分で歩き、砲が敵を狙う。クリックで優先目標、空白で過負荷。<br>
         耐久は持ち越し。撃破で部品と遺物を拾う。
       </p>
     </section>
@@ -48,7 +48,7 @@
           <div class="part-list" id="partList"></div>
         </div>
         <div class="panel">
-          <canvas id="preview" width="240" height="220"></canvas>
+          <canvas id="preview" width="240" height="180"></canvas>
           <div id="statBox"></div>
           <p class="warn" id="loadWarn"></p>
           <button class="btn primary wide big" id="btnDeploy">マップへ</button>
@@ -115,6 +115,7 @@
   </div>
 
   <script src="js/data.js"></script>
+  <script src="js/walk.js"></script>
   <script src="js/audio.js"></script>
   <script src="js/game.js"></script>
 </body>

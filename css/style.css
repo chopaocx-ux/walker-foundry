@@ -80,7 +80,7 @@ h2 { font-size: 22px; }
     var(--bg);
 }
 .logo-sub { color: var(--muted); margin-top: 6px; }
-.title-art { width: min(420px, 90vw); height: 180px; }
+.title-art { width: min(560px, 92vw); height: 220px; }
 .howto {
   max-width: 460px;
   color: var(--muted);
@@ -121,7 +121,7 @@ h2 { font-size: 22px; }
 .part.picked { border-color: var(--olive); }
 .part.locked { opacity: 0.45; }
 .part .desc { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
-#preview { width: 100%; height: 220px; background: #101410; border-radius: 4px; }
+#preview { width: 100%; height: 180px; background: #101410; border-radius: 4px; }
 .statline { display: flex; justify-content: space-between; font-size: 13px; margin: 4px 0; }
 .statbar { height: 6px; background: #0c100e; border-radius: 3px; overflow: hidden; margin-bottom: 8px; }
 .statbar > i { display: block; height: 100%; background: var(--olive); }
