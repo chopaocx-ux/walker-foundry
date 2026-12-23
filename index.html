@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0c100e">
+  <meta name="description" content="多脚戦車を組んで出撃し、物理演算の戦場を眺めるローグライク。">
+  <title>脚機工廠</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="app">
+    <section id="sc-title" class="screen">
+      <div class="brand">WALKER FOUNDRY</div>
+      <h1>脚機工廠</h1>
+      <div class="logo-sub">組んで、出して、眺めろ</div>
+      <canvas id="titleArt" class="title-art" width="420" height="180"></canvas>
+      <div class="row">
+        <button class="btn primary big" id="btnNew">出撃準備</button>
+        <button class="btn big" id="btnCont" disabled>続きから</button>
+      </div>
+      <div class="muted" id="metaLine">工廠等級 0</div>
+      <p class="howto">
+        胴体・脚・タレットを組んでマップを進む。<br>
+        戦闘は自動。クリックで優先目標、空白で過負荷、1/2/3で速度変更。<br>
+        耐久は持ち越し。撃破で部品と遺物を拾う。
+      </p>
+    </section>
+
+    <section id="sc-hangar" class="screen hidden">
+      <div class="topbar">
+        <div>
+          <div class="brand">HANGAR</div>
+          <h2>工廠</h2>
+        </div>
+        <div class="row">
+          <span class="amber" id="hangarScrap">屑鉄 0</span>
+          <button class="btn" id="btnHangarBack">戻る</button>
+        </div>
+      </div>
+      <div class="hangar">
+        <div class="panel" id="slotCol"></div>
+        <div class="panel">
+          <h3 id="slotTitle">胴体</h3>
+          <div class="part-list" id="partList"></div>
+        </div>
+        <div class="panel">
+          <canvas id="preview" width="240" height="220"></canvas>
+          <div id="statBox"></div>
+          <p class="warn" id="loadWarn"></p>
+          <button class="btn primary wide big" id="btnDeploy">マップへ</button>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="muted">所持部品</div>
+        <div class="inv" id="invBox"></div>
+        <div class="muted" style="margin-top:8px">遺物</div>
+        <div class="inv" id="relicBox"></div>
+      </div>
+    </section>
+
+    <section id="sc-map" class="screen hidden">
+      <div class="topbar">
+        <div>
+          <div class="brand" id="actBrand">ACT 1</div>
+          <h2 id="actName">外縁廃棄帯</h2>
+        </div>
+        <div class="row">
+          <span id="mapHp">耐久 0</span>
+          <span class="amber" id="mapScrap">屑鉄 0</span>
+          <button class="btn" id="btnMapHangar">工廠</button>
+        </div>
+      </div>
+      <div class="map-wrap">
+        <canvas id="mapCanvas" width="720" height="520"></canvas>
+      </div>
+      <div class="node-hint">次のマスをクリック。戦闘のあと工廠で組み替えできる。</div>
+    </section>
+
+    <section id="sc-battle" class="screen hidden">
+      <canvas id="battle"></canvas>
+      <div id="hud">
+        <div class="hud-top">
+          <div class="hud-card">
+            <div id="hudName">脚機</div>
+            <div class="hpbar"><i id="hudHp"></i></div>
+            <div class="muted" id="hudLegs">脚 6/6</div>
+          </div>
+          <div class="hud-card" style="text-align:center">
+            <div id="hudWave">戦闘</div>
+            <div class="muted" id="hudTime">0:00</div>
+          </div>
+          <div class="hud-card" style="text-align:right">
+            <div class="amber" id="hudScrap">屑鉄 0</div>
+            <div class="muted" id="hudFocus">目標: 自動</div>
+          </div>
+        </div>
+        <div id="banner" class="hidden"></div>
+        <div class="hud-bot">
+          <div class="relics" id="hudRelics"></div>
+          <div class="row clickable">
+            <button class="btn" id="btnSpd">速度 1x</button>
+            <button class="btn" id="btnPause">一時停止</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div id="overlay" class="overlay hidden">
+    <div class="dialog" id="dialog"></div>
+  </div>
+
+  <script src="js/data.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>
